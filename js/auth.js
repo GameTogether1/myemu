@@ -517,12 +517,18 @@ function bindOrderInputEvents(modal) {
         if (datePart !== today) { showToast('订单号无效，请核对后再输入', 'error'); shakeForm(document.getElementById('order-content')); return; }
         submitBtn.disabled = true;
         submitBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-2"></i>验证中...';
+        const withTimeout = (promise, ms = 15000) => Promise.race([
+            promise,
+            new Promise((_, reject) => setTimeout(() => reject(new Error('请求超时，请检查网络后重试')), ms))
+        ]);
         try {
-            const { data: existingOrder, error: checkError } = await supabaseClient
-                .from('GameTogether')
-                .select('id, order_id')
-                .eq('order_id', orderNumber)
-                .maybeSingle();
+            const { data: existingOrder, error: checkError } = await withTimeout(
+                supabaseClient
+                    .from('GameTogether')
+                    .select('id, order_id')
+                    .eq('order_id', orderNumber)
+                    .maybeSingle()
+            );
             if (checkError) throw checkError;
             if (existingOrder) {
                 showToast('该订单号已被使用', 'error');
@@ -531,10 +537,12 @@ function bindOrderInputEvents(modal) {
                 submitBtn.innerHTML = '提交';
                 return;
             }
-            const { error } = await supabaseClient
-                .from('GameTogether')
-                .update({ is_member: true, order_id: orderNumber })
-                .eq('id', currentUser.id);
+            const { error } = await withTimeout(
+                supabaseClient
+                    .from('GameTogether')
+                    .update({ is_member: true, order_id: orderNumber })
+                    .eq('id', currentUser.id)
+            );
             if (error) throw error;
             currentUserProfile = { ...currentUserProfile, is_member: true, order_id: orderNumber };
             isNonMemberDailyLimitReached = false;
@@ -1026,27 +1034,29 @@ function initEventListeners() {
         }
     });
     
-    supabaseClient.auth.onAuthStateChange(async (event, session) => {
-        if (event === 'PASSWORD_RECOVERY') {
-            if (session?.user) {
+    supabaseClient.auth.onAuthStateChange((event, session) => {
+        setTimeout(async () => {
+            if (event === 'PASSWORD_RECOVERY') {
+                if (session?.user) {
+                    currentUser = session.user;
+                    await fetchUserProfile();
+                    await checkNonMemberDailyLimit();
+                    updateUIForLoggedInUser(currentUser, currentUserProfile?.is_member);
+                }
+                openChangePasswordModal();
+                showToast('验证通过，请设置您的新密码', 'info');
+            } else if (event === 'SIGNED_IN' && session) {
                 currentUser = session.user;
                 await fetchUserProfile();
                 await checkNonMemberDailyLimit();
                 updateUIForLoggedInUser(currentUser, currentUserProfile?.is_member);
+            } else if (event === 'SIGNED_OUT') {
+                currentUser = null;
+                currentUserProfile = null;
+                isNonMemberDailyLimitReached = false;
+                updateUIForLoggedOutUser();
             }
-            openChangePasswordModal();
-            showToast('验证通过，请设置您的新密码', 'info');
-        } else if (event === 'SIGNED_IN' && session) {
-            currentUser = session.user;
-            await fetchUserProfile();
-            await checkNonMemberDailyLimit();
-            updateUIForLoggedInUser(currentUser, currentUserProfile?.is_member);
-        } else if (event === 'SIGNED_OUT') {
-            currentUser = null;
-            currentUserProfile = null;
-            isNonMemberDailyLimitReached = false;
-            updateUIForLoggedOutUser();
-        }
+        }, 0);
     });
 }
 
