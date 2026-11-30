@@ -50,15 +50,6 @@ const PLATFORM_EMULATOR_CONFIG = {
     exclusiveKeyboard: true,
     hint: 'Z/J=B  X/K=A  C/L=C  Enter/N=开始  Shift/M=模式  方向键/WASD移动'
   },
-  ps1: {
-    label: 'PS1',
-    titleText: 'PlayStation (PS1)',
-    badgeClass: 'bg-ps1',
-    borderClass: 'border-ps1',
-    iconClass: 'text-ps1',
-    cores: ['psx'],
-    hint: '方向键移动  Z/X/A/S=功能键  Enter=开始  Shift=选择（3D游戏加载较慢请耐心等待）'
-  },
   arcade: {
     label: 'ARCADE',
     titleText: '经典街机 (Arcade)',
