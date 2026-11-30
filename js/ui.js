@@ -10,9 +10,7 @@ const PLATFORM_COLORS = {
   gba: '#43AA8B',
   gbc: '#43AA8B',
   md: '#48CAE4',
-  '32x': '#FF006E',
-  ps1: '#6C757D',
-  pbp: '#6C757D'
+  '32x': '#FF006E'
 };
 
 const GAMES_BATCH_SIZE = 24;
