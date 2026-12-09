@@ -522,28 +522,17 @@ function bindOrderInputEvents(modal) {
             new Promise((_, reject) => setTimeout(() => reject(new Error('请求超时，请检查网络后重试')), ms))
         ]);
         try {
-            const { data: existingOrder, error: checkError } = await withTimeout(
-                supabaseClient
-                    .from('GameTogether')
-                    .select('id, order_id')
-                    .eq('order_id', orderNumber)
-                    .maybeSingle()
+            const { data: rpcRes, error } = await withTimeout(
+                supabaseClient.rpc('activate_vip_by_order', { p_order_id: orderNumber })
             );
-            if (checkError) throw checkError;
-            if (existingOrder) {
-                showToast('该订单号已被使用', 'error');
+            if (error) throw error;
+            if (!rpcRes?.ok) {
+                showToast(rpcRes?.message || '订单号无效或已被使用', 'error');
                 shakeForm(document.getElementById('order-content'));
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = '提交';
                 return;
             }
-            const { error } = await withTimeout(
-                supabaseClient
-                    .from('GameTogether')
-                    .update({ is_member: true, order_id: orderNumber })
-                    .eq('id', currentUser.id)
-            );
-            if (error) throw error;
             currentUserProfile = { ...currentUserProfile, is_member: true, order_id: orderNumber };
             isNonMemberDailyLimitReached = false;
             showToast('支付验证成功！您已是终身会员', 'success');
@@ -750,9 +739,11 @@ async function checkNonMemberDailyLimit() {
             isNonMemberDailyLimitReached = false;
             return;
         }
-        const today = getTodayDateString();
+        const d = new Date();
+        const todayIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const todayCompact = getTodayDateString();
         if (data.is_member === false && 
-            data.daily_download_date === today && 
+            (data.daily_download_date === todayIso || data.daily_download_date === todayCompact) && 
             data.daily_download_game_id !== null && 
             data.daily_download_game_id !== '') {
             isNonMemberDailyLimitReached = true;
@@ -911,25 +902,35 @@ async function canLaunchGame(gameId) {
     if (currentUserProfile?.is_member === true) {
         return { allowed: true, message: '' };
     }
-    const today = getTodayDateString();
-    if (!isNonMemberDailyLimitReached) {
-        try {
-            await supabaseClient.from('GameTogether').update({
-                daily_download_date: today,
-                daily_download_game_id: gameId
-            }).eq('id', currentUser.id);
+    try {
+        const { data: rpcRes, error } = await supabaseClient.rpc('check_and_consume_download', {
+            p_game_id: `myemu:${gameId}`
+        });
+        if (error || !rpcRes) {
+            return { allowed: false, message: '查询额度失败，请稍后重试', requireMember: false };
+        }
+        if (rpcRes.is_member) {
+            currentUserProfile = { ...(currentUserProfile || {}), is_member: true };
+            isNonMemberDailyLimitReached = false;
+            return { allowed: true, message: '' };
+        }
+        if (rpcRes.allowed) {
             isNonMemberDailyLimitReached = true;
             return { allowed: true, message: '' };
-        } catch (error) {
-            console.error('记录游戏失败:', error);
-            return { allowed: false, message: '系统错误', requireMember: false };
         }
+        if (rpcRes.reason === 'limit_reached') {
+            isNonMemberDailyLimitReached = true;
+            return {
+                allowed: false,
+                message: '非会员每日只可使用一个游戏资源,请开通会员,享受全站终身无限畅享',
+                requireMember: true
+            };
+        }
+        return { allowed: false, message: rpcRes.message || '系统错误', requireMember: false };
+    } catch (error) {
+        console.error('记录游戏失败:', error);
+        return { allowed: false, message: '系统错误', requireMember: false };
     }
-    return { 
-        allowed: false, 
-        message: '非会员每日只可使用一个游戏资源,请开通会员,享受全站终身无限畅享', 
-        requireMember: true 
-    };
 }
 
 window.canViewGameDetail = canViewGameDetail;
